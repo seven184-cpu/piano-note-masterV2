@@ -1,0 +1,2068 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AR Piano Note Master</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Mali:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --font-main: 'Mali', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --bg-sky: #f0f9ff;
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --accent: #f59e0b;
+      --success: #10b981;
+      --danger: #ef4444;
+      --ink: #1e293b;
+      --muted: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: var(--font-main);
+      color: var(--ink);
+      background: linear-gradient(135deg, #e0f2fe 0%, #fef3c7 50%, #fce7f3 100%);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-10px) rotate(3deg); }
+    }
+
+    @keyframes bounceSoft {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-6px) scale(1.04); }
+    }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.85); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes heartbeat {
+      0%, 100% { transform: scale(1); }
+      20% { transform: scale(1.18); }
+      40% { transform: scale(1.05); }
+      60% { transform: scale(1.18); }
+    }
+
+    .animate-float {
+      animation: floatSlow 3.4s ease-in-out infinite;
+    }
+
+    .animate-bounce-soft {
+      animation: bounceSoft 2.2s ease-in-out infinite;
+    }
+
+    .animate-pop {
+      animation: popIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .animate-heartbeat {
+      animation: heartbeat 0.75s infinite ease-in-out;
+    }
+
+    /* App Container */
+    .screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 10;
+    }
+
+    .screen.hidden {
+      display: none !important;
+    }
+
+    /* Game Stage */
+    #game-screen {
+      padding: 0;
+      justify-content: space-between;
+      background: #0f172a;
+      overflow: hidden;
+    }
+
+    #camera-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #1e293b 0%, #0f172a 100%);
+      z-index: 1;
+    }
+
+    #webcam-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    #webcam-video.active {
+      opacity: 0.92;
+    }
+
+    #ar-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Top HUD */
+    #game-hud {
+      position: relative;
+      z-index: 15;
+      width: 100%;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 12px 16px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    #game-hud button {
+      pointer-events: auto;
+    }
+
+    .hud-glass {
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+    }
+
+    /* Floating Note Cursor */
+    #note-cursor {
+      position: fixed;
+      left: 50%;
+      top: 45%;
+      width: 82px;
+      height: 82px;
+      transform: translate(-50%, -50%);
+      z-index: 25;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.18s ease;
+    }
+
+    #note-cursor.hidden {
+      opacity: 0;
+    }
+
+    .note-badge {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);
+      border: 3px solid #ffffff;
+      box-shadow: 0 8px 20px rgba(99, 102, 241, 0.48);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-weight: 700;
+      line-height: 1;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    #note-cursor.hovering .note-badge {
+      transform: scale(1.12);
+      box-shadow: 0 0 0 6px rgba(251, 191, 36, 0.45), 0 10px 24px rgba(236, 72, 153, 0.55);
+    }
+
+    #dwell-ring {
+      position: absolute;
+      inset: 0;
+      width: 82px;
+      height: 82px;
+      transform: rotate(-90deg);
+    }
+
+    /* Piano Keyboard Area */
+    #piano-wrapper {
+      position: relative;
+      z-index: 15;
+      width: 100%;
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 0 12px 14px;
+    }
+
+    .piano-frame {
+      background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+      border-radius: 18px 18px 14px 14px;
+      padding: 12px 10px 10px;
+      box-shadow: 0 -6px 30px rgba(15, 23, 42, 0.45), 0 10px 25px rgba(0, 0, 0, 0.35);
+      border: 2px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .piano-board {
+      position: relative;
+      display: flex;
+      width: 100%;
+      height: clamp(135px, 25vh, 220px);
+      gap: 3px;
+    }
+
+    .piano-key {
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease, box-shadow 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      overflow: hidden;
+    }
+
+    .piano-key.white {
+      flex: 1;
+      height: 100%;
+      background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 85%, #e2e8f0 100%);
+      border: 1px solid #cbd5e1;
+      border-radius: 0 0 10px 10px;
+      box-shadow: inset 0 -5px 0 #cbd5e1, 0 3px 6px rgba(15, 23, 42, 0.18);
+      z-index: 1;
+      padding-bottom: 10px;
+    }
+
+    .piano-key.black {
+      position: absolute;
+      top: 0;
+      width: 9.2%;
+      height: 60%;
+      background: linear-gradient(180deg, #334155 0%, #0f172a 80%, #020617 100%);
+      border: 1px solid #020617;
+      border-radius: 0 0 8px 8px;
+      box-shadow: inset 0 -5px 0 #020617, 0 6px 12px rgba(0, 0, 0, 0.45);
+      z-index: 3;
+      padding-bottom: 8px;
+    }
+
+    /* Hover / Highlight State */
+    .piano-key.white.is-hovered {
+      background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%);
+      box-shadow: inset 0 -4px 0 #f59e0b, 0 0 18px rgba(245, 158, 11, 0.7);
+      transform: translateY(2px);
+    }
+
+    .piano-key.black.is-hovered {
+      background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+      box-shadow: inset 0 -4px 0 #92400e, 0 0 18px rgba(251, 191, 36, 0.85);
+      transform: translateY(2px);
+    }
+
+    /* Practice Mode special guide highlight */
+    .piano-key.practice-guide-highlight {
+      background: linear-gradient(180deg, #c7d2fe 0%, #818cf8 100%) !important;
+      box-shadow: inset 0 -4px 0 #4f46e5, 0 0 16px rgba(99, 102, 241, 0.8) !important;
+    }
+
+    /* Correct / Wrong Reveal States */
+    .piano-key.is-correct {
+      background: linear-gradient(180deg, #34d399 0%, #10b981 100%) !important;
+      box-shadow: 0 0 22px rgba(16, 185, 129, 0.9) !important;
+    }
+
+    .piano-key.is-wrong {
+      background: linear-gradient(180deg, #f87171 0%, #ef4444 100%) !important;
+      box-shadow: 0 0 22px rgba(239, 68, 68, 0.9) !important;
+    }
+
+    /* Dwell fill bar inside key */
+    .key-dwell-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 0%;
+      background: rgba(245, 158, 11, 0.38);
+      pointer-events: none;
+      transition: height 0.04s linear;
+    }
+
+    .piano-key.black .key-dwell-bar {
+      background: rgba(254, 240, 138, 0.45);
+    }
+
+    .key-reveal-label {
+      position: relative;
+      z-index: 2;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 2px 5px;
+      border-radius: 6px;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      text-align: center;
+      line-height: 1.1;
+    }
+
+    .piano-key.white .key-reveal-label {
+      color: #0f172a;
+      background: rgba(255, 255, 255, 0.88);
+    }
+
+    .piano-key.black .key-reveal-label {
+      color: #ffffff;
+      background: rgba(15, 23, 42, 0.82);
+      font-size: 0.65rem;
+    }
+
+    .piano-key.show-label .key-reveal-label {
+      opacity: 1;
+    }
+
+    /* Subtle anchor dot on Middle C so players have a musical reference */
+    .c-anchor-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+      margin-bottom: 4px;
+      opacity: 0.65;
+    }
+
+    /* Responsive / Mobile orientation styling tweaks */
+    @media (orientation: landscape) and (max-height: 600px) {
+      .screen {
+        padding: 8px;
+      }
+      .piano-board {
+        height: 105px !important;
+      }
+      #game-hud {
+        padding: 4px 12px 0;
+        gap: 4px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- GLOBAL SUMMARY BUTTON -->
+  <button id="btn-global-summary" class="fixed top-4 right-4 z-50 px-4 py-2 bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 active:scale-95 text-white font-bold text-xs sm:text-sm rounded-xl shadow-lg border border-amber-300 transition cursor-pointer flex items-center gap-1.5 hidden">
+    🏆 สรุปผลการประลอง
+  </button>
+
+  <!-- ==================== START SCREEN (LANDSCAPE FOCUS) ==================== -->
+  <section id="start-screen" class="screen">
+    <div class="w-full max-w-4xl bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-indigo-100 p-6 sm:p-8 text-center relative overflow-y-auto max-h-[95vh] animate-pop">
+      <!-- Decorative floating music icons -->
+      <div class="absolute -top-3 -left-3 text-4xl opacity-25 animate-float">🎵</div>
+      <div class="absolute top-6 right-5 text-3xl opacity-25 animate-bounce-soft">🎶</div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+        <!-- Left Column: Mascot -->
+        <div class="md:col-span-4 flex flex-col items-center justify-center">
+          <div class="w-28 h-28 sm:w-36 sm:h-36 animate-float">
+            <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full drop-shadow-md">
+              <circle cx="60" cy="60" r="54" fill="#EEF2FF" stroke="#6366F1" stroke-width="4"/>
+              <!-- Mini Piano inside badge -->
+              <rect x="24" y="62" width="72" height="30" rx="6" fill="#FFFFFF" stroke="#1E293B" stroke-width="3"/>
+              <line x1="38" y1="62" x2="38" y2="92" stroke="#CBD5E1" stroke-width="2"/>
+              <line x1="53" y1="62" x2="53" y2="92" stroke="#CBD5E1" stroke-width="2"/>
+              <line x1="67" y1="62" x2="67" y2="92" stroke="#CBD5E1" stroke-width="2"/>
+              <line x1="82" y1="62" x2="82" y2="92" stroke="#CBD5E1" stroke-width="2"/>
+              <rect x="33" y="62" width="10" height="18" rx="2" fill="#1E293B"/>
+              <rect x="48" y="62" width="10" height="18" rx="2" fill="#1E293B"/>
+              <rect x="77" y="62" width="10" height="18" rx="2" fill="#1E293B"/>
+              <!-- Cute Musical Note Mascot -->
+              <path d="M56 50V26L80 20V44" stroke="#EC4899" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="50" cy="50" r="8" fill="#EC4899"/>
+              <circle cx="74" cy="44" r="8" fill="#6366F1"/>
+              <circle cx="48" cy="48" r="2" fill="#FFFFFF"/>
+              <circle cx="72" cy="42" r="2" fill="#FFFFFF"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Right Column: Details -->
+        <div class="md:col-span-8 text-center md:text-left flex flex-col items-center md:items-start">
+          <span class="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs sm:text-sm font-bold mb-2">
+            Augmented Reality Music Game
+          </span>
+          <h1 class="text-3xl sm:text-4xl font-bold text-indigo-700 tracking-tight leading-tight">
+            AR Piano Note Master
+          </h1>
+          <!-- Credit is positioned here with smaller size -->
+          <div class="text-lg sm:text-xl font-bold text-indigo-700 mt-1 mb-3">By ครูเซเว่น</div>
+
+          <p class="text-slate-600 text-xs sm:text-sm mb-4 max-w-xl">
+            ทายตำแหน่งตัวโน้ตบนลิ่มเปียโน โน้ตเนเชอรัล 7 ข้อ, โน้ตชาร์ป 2 ข้อ และโน้ตแฟลต 1 ข้อ
+          </p>
+
+          <div class="flex flex-col sm:flex-row gap-3 w-full justify-center md:justify-start">
+            <button id="btn-start" class="px-8 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-lg shadow-lg shadow-indigo-300 transition cursor-pointer flex-1 sm:flex-none">
+              ท้าประลองกลุ่ม (ทัวร์นาเมนต์) 👑
+            </button>
+            <button id="btn-practice-mode" class="px-8 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-lg shadow-lg shadow-emerald-200 transition cursor-pointer flex-1 sm:flex-none">
+              ฝึกวิทยายุทธ 🥋
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== PRACTICE INTRO SCREEN ==================== -->
+  <section id="practice-intro-screen" class="screen hidden">
+    <div class="w-full max-w-xl bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-emerald-100 p-6 sm:p-8 text-center animate-pop">
+      <div class="text-6xl mb-3 animate-float">🥋</div>
+      <h2 class="text-2xl sm:text-3xl font-bold text-emerald-700 mb-2">วิถีแห่งเซียน: ฝึกวิทยายุทธ</h2>
+      <p class="text-slate-500 text-sm mb-5">โหมดฝึกซ้อมพิเศษสำหรับจดจำคีย์เปียโนแบบรวดเร็วและแม่นยำ</p>
+
+      <div class="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 text-left text-xs sm:text-sm text-slate-700 space-y-3 mb-6">
+        <div class="flex items-start gap-2">
+          <span class="text-emerald-600 font-bold">●</span>
+          <span><b>จำคีย์เปียโน:</b> โน้ตปริศนาจะสว่างวาบบนลิ่มเปียโนเป็นเวลา <b>3 วินาที</b> จากนั้นชื่อโน้ตจะค่อยๆ เลือนหายไป!</span>
+        </div>
+        <div class="flex items-start gap-2">
+          <span class="text-emerald-600 font-bold">●</span>
+          <span><b>ตอบให้ไว:</b> ลากตัวโน้ตไปวางค้างที่ลิ่มเปียโนที่จดจำไว้ให้เร็วที่สุด (ไม่จำกัดเวลารวม)</span>
+        </div>
+        <div class="flex items-start gap-2">
+          <span class="text-emerald-600 font-bold">●</span>
+          <span><b>เกณฑ์ความไว:</b> ตอบถูกเร็วกว่า 5 วินาทีรับยศ <b>"ขั้นเซียน" 👑</b>, 5-7 วินาทีรับ <b>"ขั้นเกือบเซียน" 🥈</b>, ช้ากว่านั้นรับ <b>"เดี๋ยวก็เซียน" 🥉</b></span>
+        </div>
+      </div>
+
+      <div class="flex gap-3">
+        <button id="btn-practice-back" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-base transition cursor-pointer">
+          ← ย้อนกลับ
+        </button>
+        <button id="btn-practice-start" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-base shadow-md transition cursor-pointer">
+          เริ่มการฝึกฝน 🚀
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== PROFILE SETUP SCREEN ==================== -->
+  <section id="setup-screen" class="screen hidden">
+    <div class="w-full max-w-md bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-indigo-100 p-6 text-center animate-pop">
+      <h2 class="text-2xl font-bold text-indigo-700 mb-2">📸 เตรียมตัวเข้าสู่สนามประลอง</h2>
+      <p class="text-slate-500 text-xs mb-5">ถ่ายรูปโปรไฟล์ของคุณและตั้งชื่อน่ารักๆ สำหรับบอร์ดจัดอันดับ</p>
+      
+      <!-- Live Video / Captured Photo Frame -->
+      <div class="relative w-48 h-48 mx-auto rounded-full overflow-hidden border-4 border-indigo-500 shadow-inner bg-slate-800 mb-4 flex items-center justify-center">
+        <!-- Live Video Element positioned locally for preview -->
+        <video id="setup-preview-video" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover transform scaleX(-1)"></video>
+        <!-- Static Canvas captured preview -->
+        <img id="profile-preview-img" class="absolute inset-0 w-full h-full object-cover hidden" alt="Profile Picture" />
+        <!-- Fallback avatar if no photo -->
+        <div id="setup-fallback-avatar" class="text-6xl select-none hidden">🎹</div>
+        
+        <!-- Shutter Flash overlay -->
+        <div id="shutter-flash" class="absolute inset-0 bg-white opacity-0 transition-opacity pointer-events-none duration-100"></div>
+      </div>
+
+      <div class="flex gap-2 justify-center mb-6">
+        <button id="btn-snap" class="px-5 py-2 rounded-xl bg-pink-500 hover:bg-pink-600 active:scale-95 text-white text-xs sm:text-sm font-bold shadow-md transition cursor-pointer">
+          แชะ! ถ่ายรูปโปรไฟล์ 📸
+        </button>
+        <button id="btn-retake" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs sm:text-sm font-bold transition cursor-pointer hidden">
+          ถ่ายใหม่ 🔄
+        </button>
+      </div>
+
+      <!-- Randomized Cute Name Card -->
+      <div class="bg-indigo-50 border border-indigo-100 rounded-2xl p-4 mb-6">
+        <span class="text-xs text-slate-400 font-semibold uppercase block mb-1">ชื่อสุ่มประจำตัวคุณ</span>
+        <div class="flex items-center justify-center gap-3">
+          <span id="player-random-name" class="text-xl font-bold text-indigo-700">แมวน้อยคีย์บอร์ด 🐱</span>
+          <button id="btn-random-name" class="p-2 rounded-lg bg-white hover:bg-indigo-100 active:scale-90 border border-indigo-200 shadow-sm transition" title="สุ่มชื่อใหม่">
+            🎲
+          </button>
+        </div>
+      </div>
+
+      <button id="btn-launch-game" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-lg shadow-lg shadow-indigo-200 transition cursor-pointer">
+        เข้าสู่สนามประลอง! 🚀
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== GAME SCREEN ==================== -->
+  <section id="game-screen" class="screen hidden">
+    <!-- Camera & AR Canvas -->
+    <div id="camera-layer">
+      <video id="webcam-video" autoplay playsinline muted></video>
+      <canvas id="ar-canvas"></canvas>
+    </div>
+
+    <!-- Top HUD -->
+    <header id="game-hud">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- Score & Question Counter -->
+        <div class="flex items-center gap-2">
+          <div class="hud-glass rounded-2xl px-3.5 py-2 flex items-center gap-2">
+            <span id="hud-score-label" class="text-xs text-slate-500 font-semibold">คะแนน</span>
+            <span id="hud-score" class="text-lg sm:text-xl font-bold text-indigo-600">0</span>
+          </div>
+          <div class="hud-glass rounded-2xl px-3.5 py-2 flex items-center gap-2">
+            <span id="hud-progress-label" class="text-xs text-slate-500 font-semibold">ข้อที่</span>
+            <span id="hud-progress" class="text-lg sm:text-xl font-bold text-slate-800">1/10</span>
+          </div>
+        </div>
+
+        <!-- Timer & BGM Toggle & Fullscreen -->
+        <div class="flex items-center gap-2">
+          <div id="timer-pill" class="hud-glass rounded-2xl px-3.5 py-2 flex items-center gap-2 transition-all duration-200">
+            <span id="hud-timer-label" class="text-xs text-slate-500 font-semibold">เวลา</span>
+            <span id="hud-timer" class="text-xl sm:text-2xl font-bold text-emerald-600">10s</span>
+          </div>
+          <button id="btn-bgm" type="button" class="hud-glass rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-bold text-indigo-700 hover:bg-indigo-50 active:scale-95 transition cursor-pointer" title="เปิด/ปิดดนตรีประกอบ">
+            🎵 BGM: เปิด
+          </button>
+          <button id="btn-fullscreen" type="button" class="hud-glass rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 hover:bg-indigo-50 active:scale-95 transition cursor-pointer" title="เต็มจอ">
+            ⛶ เต็มจอ
+          </button>
+          <button id="btn-finish-practice" type="button" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs sm:text-sm rounded-2xl shadow transition cursor-pointer hidden">
+            จบการฝึก 🏁
+          </button>
+        </div>
+      </div>
+
+      <!-- Prompt Note Box & Mode Status -->
+      <div class="flex flex-col items-center">
+        <div class="hud-glass rounded-3xl px-6 sm:px-10 py-2.5 sm:py-3 flex items-center gap-4 border-indigo-200">
+          <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-pink-500 text-white flex items-center justify-center text-2xl shadow-md animate-bounce-soft">
+            ♪
+          </div>
+          <div class="text-left">
+            <div id="target-note-action" class="text-xs font-semibold text-slate-500">ลากไอคอนโน้ตไปวางที่ลิ่ม</div>
+            <div class="flex items-baseline gap-2">
+              <span id="target-note-text" class="text-3xl sm:text-4xl font-bold text-indigo-700 leading-none">C</span>
+              <span id="target-note-type" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">โน้ตเนเชอรัล</span>
+            </div>
+          </div>
+        </div>
+        <div id="tracking-status" class="mt-1.5 px-3 py-0.5 rounded-full bg-slate-900/75 text-white text-xs font-medium backdrop-blur-sm">
+          กำลังเชื่อมต่อกล้อง Webcam...
+        </div>
+      </div>
+    </header>
+
+    <!-- Floating Musical Note Cursor -->
+    <div id="note-cursor" class="hidden" aria-hidden="true">
+      <svg id="dwell-ring" viewBox="0 0 82 82">
+        <circle cx="41" cy="41" r="35" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="6"/>
+        <circle id="dwell-ring-progress" cx="41" cy="41" r="35" fill="none" stroke="#FBBF24" stroke-width="6"
+          stroke-linecap="round" stroke-dasharray="219.91" stroke-dashoffset="219.91"/>
+      </svg>
+      <div class="note-badge">
+        <span class="text-xs leading-none opacity-90">♪</span>
+        <span id="cursor-note-label" class="text-base sm:text-lg leading-tight">C</span>
+      </div>
+    </div>
+
+    <!-- Bottom Interactive Piano Keyboard -->
+    <div id="piano-wrapper">
+      <div class="piano-frame">
+        <div id="piano-board" class="piano-board" aria-label="ลิ่มเปียโนจำลอง">
+          <!-- White Keys -->
+          <div class="piano-key white" data-key="C4" data-freq="261.63" data-label="C">
+            <div class="key-dwell-bar"></div>
+            <div class="c-anchor-dot" title="จุดอ้างอิงโน้ต C"></div>
+            <span class="key-reveal-label">C</span>
+          </div>
+          <div class="piano-key white" data-key="D4" data-freq="293.66" data-label="D">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">D</span>
+          </div>
+          <div class="piano-key white" data-key="E4" data-freq="329.63" data-label="E">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">E</span>
+          </div>
+          <div class="piano-key white" data-key="F4" data-freq="349.23" data-label="F">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">F</span>
+          </div>
+          <div class="piano-key white" data-key="G4" data-freq="392.00" data-label="G">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">G</span>
+          </div>
+          <div class="piano-key white" data-key="A4" data-freq="440.00" data-label="A">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">A</span>
+          </div>
+          <div class="piano-key white" data-key="B4" data-freq="493.88" data-label="B">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">B</span>
+          </div>
+
+          <!-- Black Keys (Enharmonic Sharp/Flat) -->
+          <div class="piano-key black" style="left: calc(14.2857% * 1 - 4.6%);" data-key="C#4" data-freq="277.18" data-label="C#/Db">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">C#<br/>Db</span>
+          </div>
+          <div class="piano-key black" style="left: calc(14.2857% * 2 - 4.6%);" data-key="D#4" data-freq="311.13" data-label="D#/Eb">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">D#<br/>Eb</span>
+          </div>
+          <div class="piano-key black" style="left: calc(14.2857% * 4 - 4.6%);" data-key="F#4" data-freq="369.99" data-label="F#/Gb">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">F#<br/>Gb</span>
+          </div>
+          <div class="piano-key black" style="left: calc(14.2857% * 5 - 4.6%);" data-key="G#4" data-freq="415.30" data-label="G#/Ab">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">G#<br/>Ab</span>
+          </div>
+          <div class="piano-key black" style="left: calc(14.2857% * 6 - 4.6%);" data-key="A#4" data-freq="466.16" data-label="A#/Bb">
+            <div class="key-dwell-bar"></div>
+            <span class="key-reveal-label">A#<br/>Bb</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FEEDBACK OVERLAY ==================== -->
+  <div id="feedback-overlay" class="hidden" role="dialog" aria-modal="true">
+    <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl border-4 border-white p-6 text-center animate-pop relative overflow-hidden">
+      <div id="fb-icon" class="text-5xl mb-2">🎉</div>
+      <h2 id="fb-title" class="text-2xl font-bold text-emerald-600 mb-1">ถูกต้อง!</h2>
+      <p id="fb-answer" class="text-sm font-bold text-slate-700 mb-2"></p>
+      
+      <!-- Scoring Feedback -->
+      <div id="fb-score-detail" class="bg-indigo-50 rounded-xl p-3 mb-3 text-sm font-bold text-indigo-700 flex justify-around">
+        <span>ข้อนี้ได้: <span id="fb-points-gained" class="text-pink-600">+0</span> คะแนน</span>
+        <span>คะแนนรวม: <span id="fb-points-total" class="text-pink-600">0</span></span>
+      </div>
+
+      <div class="bg-amber-50 border-2 border-amber-100 rounded-2xl p-3.5 text-sm text-slate-700 mb-5">
+        <span class="font-bold text-amber-700">💡 เกร็ดความรู้: </span>
+        <span id="fb-hint"></span>
+      </div>
+
+      <!-- Next button with built-in Smooth Progress Bar -->
+      <div class="relative w-full overflow-hidden rounded-2xl bg-slate-100 shadow-md">
+        <!-- Smooth Background Progress Fill (Runs for 3 seconds) -->
+        <div id="btn-next-progress-fill" class="absolute inset-y-0 left-0 bg-indigo-600/30 transition-all duration-[3000ms] ease-linear" style="width: 0%;"></div>
+        <button id="btn-next" type="button" class="relative z-10 w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-base transition cursor-pointer flex items-center justify-center gap-2">
+          ข้อถัดไป →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== NEXT PLAYER AUTOMATIC SNAPSHOT COUNTDOWN SCREEN ==================== -->
+  <div id="countdown-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/95 flex flex-col items-center justify-center p-6 text-center animate-pop">
+    <div class="text-white text-lg font-bold mb-1">📸 ตากล้องสแกนหน้าผู้ประลองคนใหม่!</div>
+    <p class="text-slate-400 text-xs mb-5">กรุณานั่งเตรียมตัวตรงหน้ากล้องเพื่อนับถอยหลังทำบัตรประลองดนตรี</p>
+    
+    <div class="relative w-56 h-56 mx-auto rounded-full overflow-hidden border-4 border-pink-500 shadow-2xl bg-slate-800 mb-6 flex items-center justify-center">
+      <video id="countdown-preview-video" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover transform scaleX(-1)"></video>
+    </div>
+    
+    <!-- Massive countdown number -->
+    <div id="countdown-number" class="text-8xl sm:text-9xl font-bold text-pink-400 animate-bounce-soft mb-3 leading-none">3</div>
+    <span class="text-slate-500 text-[10px]">กรุณาอย่าขยับ ยิ้มหวานๆ นะครับ! 😊</span>
+  </div>
+
+  <!-- ==================== NEXT PLAYER TRANSITION SCREEN ==================== -->
+  <section id="next-player-screen" class="screen hidden">
+    <div class="w-full max-w-md bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-indigo-100 p-6 text-center animate-pop">
+      <div class="text-6xl mb-3 animate-bounce-soft">🎹</div>
+      <h2 class="text-3xl font-bold text-indigo-700 mb-2">เชิญผู้ประลองท่านถัดไป</h2>
+      <p class="text-slate-500 text-sm mb-6">สลับตาให้ผู้ประลองคนใหม่มาแชะภาพและเก็บคะแนนกันเถอะ!</p>
+      
+      <div id="last-player-summary-card" class="bg-indigo-50 border border-indigo-100 rounded-2xl p-4 mb-6 text-left">
+        <span class="text-xs text-indigo-400 font-semibold uppercase block mb-1">ผู้ประลองคนล่าสุด</span>
+        <div class="flex items-center gap-3">
+          <div id="last-player-avatar" class="w-12 h-12 rounded-full overflow-hidden border bg-white flex items-center justify-center text-2xl shadow-sm">
+            👤
+          </div>
+          <div>
+            <div id="last-player-name" class="font-bold text-indigo-900">ผู้เล่น</div>
+            <div class="text-xs text-slate-500">ทำคะแนนได้สะสม: <span id="last-player-score" class="font-bold text-pink-600">0</span> คะแนน</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Automatically triggers 3-second countdown snapshot -->
+      <button id="btn-register-next" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-lg shadow-lg shadow-indigo-200 transition cursor-pointer">
+        เชิญผู้ท้าประลองคนต่อไป 📸
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== END SCREEN & LEADERBOARD ==================== -->
+  <section id="end-screen" class="screen hidden">
+    <div class="w-full max-w-5xl bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-amber-100 p-6 text-center animate-pop overflow-y-auto max-h-[95vh]">
+      <div id="end-emoji" class="text-5xl mb-2 animate-bounce-soft">🏆</div>
+      <h2 class="text-2xl sm:text-3xl font-bold text-indigo-700 mb-1">ทำเนียบผู้ประลองเปียโน</h2>
+      <p id="end-rank" class="text-sm sm:text-base font-bold text-pink-600 mb-6"></p>
+
+      <!-- Unified Grid Leaderboard Section -->
+      <div class="mb-8">
+        <!-- Responsive Grid for 15 Players - Optimized Layout with equally majestic image sizes -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4" id="leaderboard-grid">
+          <!-- Dynamic Participant Cards render here with identical large image frame sizes -->
+        </div>
+      </div>
+
+      <button id="btn-restart" type="button" class="w-full sm:w-auto px-10 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-lg shadow-lg shadow-indigo-300 transition cursor-pointer">
+        ล้างกระดานเล่นใหม่ 🔄
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== SOLO PRACTICE REPORT VIEW ==================== -->
+  <section id="practice-summary-screen" class="screen hidden">
+    <div class="w-full max-w-2xl bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border-4 border-emerald-100 p-6 text-center animate-pop overflow-y-auto max-h-[95vh]">
+      <div class="text-5xl mb-2 animate-bounce-soft">🥋</div>
+      <h2 class="text-2xl sm:text-3xl font-bold text-emerald-700 mb-1">บันทึกผลฝึกวิทยายุทธ</h2>
+      <p class="text-slate-500 text-sm mb-5">สรุปประวัติความไวการตอบสนองและตำแหน่งโน้ตเปียโนของคุณ</p>
+
+      <div class="bg-emerald-50 rounded-2xl p-5 mb-6 grid grid-cols-2 gap-4 text-center border border-emerald-100">
+        <div>
+          <span class="text-xs text-slate-400 block uppercase font-bold">ความไวเฉลี่ย</span>
+          <span id="practice-avg-time" class="text-3xl font-bold text-emerald-700">0.00</span>
+          <span class="text-xs text-slate-500">วินาทีต่อข้อ</span>
+        </div>
+        <div>
+          <span class="text-xs text-slate-400 block uppercase font-bold">จำนวนโน้ตฝึกฝน</span>
+          <span id="practice-total-count" class="text-3xl font-bold text-indigo-700">0</span>
+          <span class="text-xs text-slate-500">ตัวโน้ตสะสม</span>
+        </div>
+      </div>
+
+      <!-- Practice items list -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 max-h-[40vh] overflow-y-auto mb-6 text-left space-y-2">
+        <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">📋 รายละเอียดแต่ละตัวโน้ต:</h3>
+        <div id="practice-history-list" class="space-y-1 text-sm text-slate-700">
+          <!-- Dynamic details -->
+        </div>
+      </div>
+
+      <button id="btn-practice-close" class="w-full sm:w-auto px-10 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-lg shadow-md transition cursor-pointer">
+        กลับสู่หน้าหลัก 🏠
+      </button>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ============================================================
+      // 1. CONTENT DATABASE (Sharp #, Flat b, Natural)
+      // ============================================================
+      const NOTE_BANK = [
+        // Natural Notes (White Keys)
+        { note: 'C',  targetKey: 'C4',  frequency: 261.63, keyType: 'white', hint: 'C (โด) คือคีย์ขาวที่อยู่ด้านซ้ายสุดของกลุ่มคีย์ดำ 2 คีย์' },
+        { note: 'D',  targetKey: 'D4',  frequency: 293.66, keyType: 'white', hint: 'D (เร) คือคีย์ขาวที่อยู่ตรงกลางระหว่างกลุ่มคีย์ดำ 2 คีย์' },
+        { note: 'E',  targetKey: 'E4',  frequency: 329.63, keyType: 'white', hint: 'E (มี) คือคีย์ขาวที่อยู่ด้านขวาสุดของกลุ่มคีย์ดำ 2 คีย์' },
+        { note: 'F',  targetKey: 'F4',  frequency: 349.23, keyType: 'white', hint: 'F (ฟา) คือคีย์ขาวที่อยู่ด้านซ้ายสุดของกลุ่มคีย์ดำ 3 คีย์' },
+        { note: 'G',  targetKey: 'G4',  frequency: 392.00, keyType: 'white', hint: 'G (ซอล) คือคีย์ขาวที่อยู่ระหว่างคีย์ดำตัวที่ 1 และตัวที่ 2 ในกลุ่ม 3 คีย์ดำ' },
+        { note: 'A',  targetKey: 'A4',  frequency: 440.00, keyType: 'white', hint: 'A (ลา) คือคีย์ขาวที่อยู่ระหว่างคีย์ดำตัวที่ 2 และตัวที่ 3 ในกลุ่ม 3 คีย์ดำ' },
+        { note: 'B',  targetKey: 'B4',  frequency: 493.88, keyType: 'white', hint: 'B (ที) คือคีย์ขาวที่อยู่ด้านขวาสุดของกลุ่มคีย์ดำ 3 คีย์' },
+
+        // Sharp Notes (Black Keys)
+        { note: 'C#', targetKey: 'C#4', frequency: 277.18, keyType: 'black', hint: 'C# คือคีย์ดำที่อยู่ถัดจากโน้ต C ไปทางขวา (เสียงเดียวกับ Db)' },
+        { note: 'D#', targetKey: 'D#4', frequency: 311.13, keyType: 'black', hint: 'D# คือคีย์ดำที่อยู่ถัดจากโน้ต D ไปทางขวา (เสียงเดียวกับ Eb)' },
+        { note: 'F#', targetKey: 'F#4', frequency: 369.99, keyType: 'black', hint: 'F# คือคีย์ดำตัวแรกของกลุ่ม 3 คีย์ดำ ถัดจากโน้ต F ไปทางขวา (เสียงเดียวกับ Gb)' },
+        { note: 'G#', targetKey: 'G#4', frequency: 415.30, keyType: 'black', hint: 'G# คือคีย์ดำตัวกลางของกลุ่ม 3 คีย์ดำ ถัดจากโน้ต G ไปทางขวา (เสียงเดียวกับ Ab)' },
+        { note: 'A#', targetKey: 'A#4', frequency: 466.16, keyType: 'black', hint: 'A# คือคีย์ดำตัวสุดท้ายของกลุ่ม 3 คีย์ดำ ถัดจากโน้ต A ไปทางขวา (เสียงเดียวกับ Bb)' },
+
+        // Flat Notes (Black Keys - Enharmonic)
+        { note: 'Db', targetKey: 'C#4', frequency: 277.18, keyType: 'black', hint: 'Db คือคีย์ดำที่อยู่ถัดจากโน้ต D ไปทางซ้าย (เสียงเดียวกับ C#)' },
+        { note: 'Eb', targetKey: 'D#4', frequency: 311.13, keyType: 'black', hint: 'Eb คือคีย์ดำที่อยู่ถัดจากโน้ต E ไปทางซ้าย (เสียงเดียวกับ D#)' },
+        { note: 'Gb', targetKey: 'F#4', frequency: 369.99, keyType: 'black', hint: 'Gb คือคีย์ดำที่อยู่ถัดจากโน้ต G ไปทางซ้าย (เสียงเดียวกับ F#)' },
+        { note: 'Ab', targetKey: 'G#4', frequency: 415.30, keyType: 'black', hint: 'Ab คือคีย์ดำที่อยู่ถัดจากโน้ต A ไปทางซ้าย (เสียงเดียวกับ G#)' },
+        { note: 'Bb', targetKey: 'A#4', frequency: 466.16, keyType: 'black', hint: 'Bb คือคีย์ดำที่อยู่ถัดจากโน้ต B ไปทางซ้าย (เสียงเดียวกับ A#)' }
+      ];
+
+      // Random name generator lists
+      const NAME_PREFIXES = ['แมวน้อย', 'สิงโตเจ้าป่า', 'หมีขั้วโลก', 'กระต่ายแคระ', 'แพนด้าแก้มแดง', 'ลูกเจี๊ยบซน', 'เพนกวินปิ๊ง', 'จิ้งจอกอัจฉริยะ', 'กระรอกจอมแก่น', 'โลมาแสนดี', 'ไดโนเสาร์', 'ลูกหมูชมพู', 'ลูกสุนัขบีเกิ้ล', 'ลูกเป็ดเหลือง'];
+      const NAME_SUFFIXES = ['สู้ชีวิต', 'ติดเทอร์โบ', 'นักเลงคีย์บอร์ด', 'ยอดนักสืบ', 'ผู้กล้าหาญ', 'ไล่ล่าเมโลดี้', 'เสียงสวรรค์', 'จังหวะร็อค', 'โน้ตพริ้วไหว', 'นักเล่นเปียโน', 'จอมขยัน', 'แสนรัก'];
+
+      function generateRandomName() {
+        const p = NAME_PREFIXES[Math.floor(Math.random() * NAME_PREFIXES.length)];
+        const s = NAME_SUFFIXES[Math.floor(Math.random() * NAME_SUFFIXES.length)];
+        return `${p}${s}`;
+      }
+
+      // ============================================================
+      // 2. WEB AUDIO API SYNTHESIZER
+      // ============================================================
+      const AudioEngine = (() => {
+        let ctx = null;
+        let bgmOn = true;
+        let bgmInterval = null;
+        let bgmStep = 0;
+
+        const bgmMelody = [
+          261.63, 329.63, 392.00, 329.63,
+          293.66, 349.23, 440.00, 349.23,
+          329.63, 392.00, 523.25, 392.00,
+          349.23, 329.63, 293.66, 0
+        ];
+
+        function ensureContext() {
+          if (!ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) ctx = new AudioCtx();
+          }
+          if (ctx && ctx.state === 'suspended') {
+            ctx.resume().catch(() => {});
+          }
+          return ctx;
+        }
+
+        // Lush 1-second decay dynamic piano tone synthesizer
+        function playPianoNote(freq, volume = 0.32, duration = 1.0) {
+          const ac = ensureContext();
+          if (!ac) return;
+          const now = ac.currentTime;
+
+          const osc1 = ac.createOscillator();
+          const osc2 = ac.createOscillator();
+          const gain1 = ac.createGain();
+          const gain2 = ac.createGain();
+
+          osc1.type = 'triangle';
+          osc1.frequency.setValueAtTime(freq, now);
+
+          osc2.type = 'sine';
+          osc2.frequency.setValueAtTime(freq * 2, now);
+
+          // Standard ADSR style piano curve decay
+          gain1.gain.setValueAtTime(0.0001, now);
+          gain1.gain.linearRampToValueAtTime(volume, now + 0.015);
+          gain1.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+          gain2.gain.setValueAtTime(0.0001, now);
+          gain2.gain.linearRampToValueAtTime(volume * 0.28, now + 0.015);
+          gain2.gain.exponentialRampToValueAtTime(0.0001, now + duration * 0.75);
+
+          osc1.connect(gain1);
+          osc2.connect(gain2);
+          gain1.connect(ac.destination);
+          gain2.connect(ac.destination);
+
+          osc1.start(now);
+          osc2.start(now);
+          osc1.stop(now + duration + 0.05);
+          osc2.stop(now + duration + 0.05);
+        }
+
+        function playCorrectChord() {
+          const ac = ensureContext();
+          if (!ac) return;
+          const chord = [523.25, 659.25, 783.99];
+          chord.forEach((freq, idx) => {
+            const now = ac.currentTime + idx * 0.065;
+            const osc = ac.createOscillator();
+            const gain = ac.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.linearRampToValueAtTime(0.22, now + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+            osc.connect(gain);
+            gain.connect(ac.destination);
+            osc.start(now);
+            osc.stop(now + 0.6);
+          });
+        }
+
+        function playWrongSweep() {
+          const ac = ensureContext();
+          if (!ac) return;
+          const now = ac.currentTime;
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.exponentialRampToValueAtTime(92, now + 0.36);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.16, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(now);
+          osc.stop(now + 0.42);
+        }
+
+        function playCameraShutterSound() {
+          const ac = ensureContext();
+          if (!ac) return;
+          const now = ac.currentTime;
+          
+          const bufferSize = ac.sampleRate * 0.08;
+          const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          
+          const noise = ac.createBufferSource();
+          noise.buffer = buffer;
+          
+          const filter = ac.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 1200;
+          
+          const gain = ac.createGain();
+          gain.gain.setValueAtTime(0.25, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ac.destination);
+          noise.start(now);
+        }
+
+        function playCountBeep(freq = 880) {
+          const ac = ensureContext();
+          if (!ac) return;
+          const now = ac.currentTime;
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.12, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        }
+
+        function startBGM() {
+          stopBGM();
+          if (!bgmOn) return;
+          const ac = ensureContext();
+          if (!ac) return;
+          bgmInterval = setInterval(() => {
+            if (!bgmOn || !ctx || ctx.state !== 'running') return;
+            const freq = bgmMelody[bgmStep % bgmMelody.length];
+            bgmStep++;
+            if (freq > 0) {
+              const now = ctx.currentTime;
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'square';
+              osc.frequency.setValueAtTime(freq, now);
+              gain.gain.setValueAtTime(0.0001, now);
+              gain.gain.linearRampToValueAtTime(0.024, now + 0.015);
+              gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start(now);
+              osc.stop(now + 0.25);
+            }
+          }, 300);
+        }
+
+        function stopBGM() {
+          if (bgmInterval) {
+            clearInterval(bgmInterval);
+            bgmInterval = null;
+          }
+        }
+
+        function toggleBGM() {
+          bgmOn = !bgmOn;
+          if (bgmOn) {
+            startBGM();
+          } else {
+            stopBGM();
+          }
+          return bgmOn;
+        }
+
+        return {
+          ensureContext,
+          playPianoNote,
+          playCorrectChord,
+          playWrongSweep,
+          playCameraShutterSound,
+          playCountBeep,
+          startBGM,
+          stopBGM,
+          toggleBGM,
+          isBgmOn: () => bgmOn
+        };
+      })();
+
+      // ============================================================
+      // 3. DOM ELEMENTS & GAME STATE
+      // ============================================================
+      const startScreen = document.getElementById('start-screen');
+      const setupScreen = document.getElementById('setup-screen');
+      const gameScreen = document.getElementById('game-screen');
+      const endScreen = document.getElementById('end-screen');
+      const feedbackOverlay = document.getElementById('feedback-overlay');
+      const nextPlayerScreen = document.getElementById('next-player-screen');
+      const countdownOverlay = document.getElementById('countdown-overlay');
+      const practiceIntroScreen = document.getElementById('practice-intro-screen');
+      const practiceSummaryScreen = document.getElementById('practice-summary-screen');
+
+      const btnStart = document.getElementById('btn-start');
+      const btnPracticeMode = document.getElementById('btn-practice-mode');
+      const btnPracticeBack = document.getElementById('btn-practice-back');
+      const btnPracticeStart = document.getElementById('btn-practice-start');
+      const btnSnap = document.getElementById('btn-snap');
+      const btnRetake = document.getElementById('btn-retake');
+      const btnRandomName = document.getElementById('btn-random-name');
+      const btnLaunchGame = document.getElementById('btn-launch-game');
+      const btnNext = document.getElementById('btn-next');
+      const btnNextProgressFill = document.getElementById('btn-next-progress-fill');
+      const btnRestart = document.getElementById('btn-restart');
+      const btnBgm = document.getElementById('btn-bgm');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+      const btnGlobalSummary = document.getElementById('btn-global-summary');
+      const btnRegisterNext = document.getElementById('btn-register-next');
+      const btnFinishPractice = document.getElementById('btn-finish-practice');
+      const btnPracticeClose = document.getElementById('btn-practice-close');
+
+      const playerRandomNameText = document.getElementById('player-random-name');
+      const profilePreviewImg = document.getElementById('profile-preview-img');
+      const setupPreviewVideo = document.getElementById('setup-preview-video');
+      const setupFallbackAvatar = document.getElementById('setup-fallback-avatar');
+      const shutterFlash = document.getElementById('shutter-flash');
+
+      const hudScore = document.getElementById('hud-score');
+      const hudProgress = document.getElementById('hud-progress');
+      const hudTimer = document.getElementById('hud-timer');
+      const timerPill = document.getElementById('timer-pill');
+      const targetNoteText = document.getElementById('target-note-text');
+      const targetNoteType = document.getElementById('target-note-type');
+      const trackingStatus = document.getElementById('tracking-status');
+
+      const noteCursor = document.getElementById('note-cursor');
+      const cursorNoteLabel = document.getElementById('cursor-note-label');
+      const dwellRingProgress = document.getElementById('dwell-ring-progress');
+
+      const fbIcon = document.getElementById('fb-icon');
+      const fbTitle = document.getElementById('fb-title');
+      const fbAnswer = document.getElementById('fb-answer');
+      const fbHint = document.getElementById('fb-hint');
+      const fbPointsGained = document.getElementById('fb-points-gained');
+      const fbPointsTotal = document.getElementById('fb-points-total');
+
+      const endEmoji = document.getElementById('end-emoji');
+      const endRank = document.getElementById('end-rank');
+
+      const videoEl = document.getElementById('webcam-video');
+      const arCanvas = document.getElementById('ar-canvas');
+      const arCtx = arCanvas.getContext('2d');
+
+      const allKeys = Array.from(document.querySelectorAll('.piano-key'));
+      const blackKeys = allKeys.filter(k => k.classList.contains('black'));
+      const whiteKeys = allKeys.filter(k => k.classList.contains('white'));
+
+      const DWELL_DURATION_MS = 1500;
+      const QUESTION_TIME_SEC = 10; 
+      const RING_CIRCUMFERENCE = 2 * Math.PI * 35;
+
+      let questions = [];
+      let currentIndex = 0;
+      let totalScore = 0;
+      let questionStartTime = 0;
+      let timeLeft = QUESTION_TIME_SEC;
+      let timerInterval = null;
+      let autoNextTimeout = null;
+      let isPlaying = false;
+      let isLocked = false;
+
+      // Real Players tournament score memory
+      let tournamentPlayers = [];
+
+      // Practice mode state variables
+      let activeMode = 'tournament'; // 'tournament' or 'practice'
+      let practiceHistory = []; // { note, time, rank, emoji }
+      let practiceQuestionActive = false;
+
+      // Player Profile Data
+      let playerProfileName = '';
+      let playerPhotoDataUrl = null;
+      let cameraAvailable = false;
+      let cameraStream = null;
+
+      // Pointer / Hand state
+      let pointerActive = false;
+      let pointerX = window.innerWidth / 2;
+      let pointerY = window.innerHeight * 0.45;
+      let smoothX = pointerX;
+      let smoothY = pointerY;
+      let hoveredKeyEl = null;
+      let dwellStartTime = 0;
+      let cameraRunning = false;
+      let handDetectedRecently = 0;
+      let animFrameId = null;
+
+      // ============================================================
+      // 4. HELPERS
+      // ============================================================
+      function shuffleArray(arr) {
+        const copy = arr.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      }
+
+      function resizeCanvas() {
+        arCanvas.width = window.innerWidth;
+        arCanvas.height = window.innerHeight;
+      }
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      function clearKeyStates() {
+        allKeys.forEach(k => {
+          k.classList.remove('is-hovered', 'is-correct', 'is-wrong', 'show-label', 'practice-guide-highlight');
+          const bar = k.querySelector('.key-dwell-bar');
+          if (bar) bar.style.height = '0%';
+        });
+      }
+
+      function resetDwell() {
+        if (hoveredKeyEl) {
+          hoveredKeyEl.classList.remove('is-hovered');
+          const bar = hoveredKeyEl.querySelector('.key-dwell-bar');
+          if (bar) bar.style.height = '0%';
+        }
+        hoveredKeyEl = null;
+        dwellStartTime = 0;
+        noteCursor.classList.remove('hovering');
+        dwellRingProgress.style.strokeDashoffset = RING_CIRCUMFERENCE;
+      }
+
+      function getKeyAtPoint(x, y) {
+        for (const keyEl of blackKeys) {
+          const r = keyEl.getBoundingClientRect();
+          if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+            return keyEl;
+          }
+        }
+        for (const keyEl of whiteKeys) {
+          const r = keyEl.getBoundingClientRect();
+          if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+            return keyEl;
+          }
+        }
+        return null;
+      }
+
+      function getNoteCategoryLabel(note) {
+        if (note.includes('#')) return 'โน้ตติดชาร์ป (#)';
+        if (note.includes('b')) return 'โน้ตติดแฟลต (b)';
+        return 'โน้ตเนเชอรัล';
+      }
+
+      function prepareTenQuestions() {
+        const naturalBank = NOTE_BANK.filter(n => !n.note.includes('#') && !n.note.includes('b'));
+        const sharpBank = NOTE_BANK.filter(n => n.note.includes('#'));
+        const flatBank = NOTE_BANK.filter(n => n.note.includes('b'));
+
+        const selectedNatural = shuffleArray(naturalBank).slice(0, 7);
+        const selectedSharp = shuffleArray(sharpBank).slice(0, 2);
+        const selectedFlat = shuffleArray(flatBank).slice(0, 1);
+
+        return shuffleArray([...selectedNatural, ...selectedSharp, ...selectedFlat]);
+      }
+
+      function updateGlobalSummaryBtnVisibility() {
+        if (tournamentPlayers.length > 0 && activeMode === 'tournament') {
+          btnGlobalSummary.classList.remove('hidden');
+        } else {
+          btnGlobalSummary.classList.add('hidden');
+        }
+      }
+
+      // ============================================================
+      // 5. PROFILE SETUP FUNCTIONS & AUTOMATIC SNAPSHOT COUNTDOWN
+      // ============================================================
+      async function setupProfileScreen() {
+        playerProfileName = generateRandomName();
+        playerRandomNameText.textContent = playerProfileName;
+        
+        startScreen.classList.add('hidden');
+        nextPlayerScreen.classList.add('hidden');
+        endScreen.classList.add('hidden');
+        practiceIntroScreen.classList.add('hidden');
+        setupScreen.classList.remove('hidden');
+
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false
+          });
+          cameraStream = stream;
+          setupPreviewVideo.srcObject = stream;
+          setupPreviewVideo.classList.remove('hidden');
+          setupFallbackAvatar.classList.add('hidden');
+          cameraAvailable = true;
+        } catch (e) {
+          cameraAvailable = false;
+          setupPreviewVideo.classList.add('hidden');
+          setupFallbackAvatar.classList.remove('hidden');
+          setupFallbackAvatar.textContent = '🎵';
+        }
+      }
+
+      function takeProfileSnapshot() {
+        if (!cameraAvailable) {
+          AudioEngine.playCameraShutterSound();
+          playerPhotoDataUrl = null;
+          setupFallbackAvatar.textContent = '⭐';
+          btnSnap.classList.add('hidden');
+          btnRetake.classList.remove('hidden');
+          return;
+        }
+
+        shutterFlash.classList.remove('opacity-0');
+        shutterFlash.classList.add('opacity-100');
+        setTimeout(() => {
+          shutterFlash.classList.remove('opacity-100');
+          shutterFlash.classList.add('opacity-0');
+        }, 80);
+
+        AudioEngine.playCameraShutterSound();
+
+        const capCanvas = document.createElement('canvas');
+        capCanvas.width = 320;
+        capCanvas.height = 320;
+        const capCtx = capCanvas.getContext('2d');
+
+        const videoWidth = setupPreviewVideo.videoWidth || 640;
+        const videoHeight = setupPreviewVideo.videoHeight || 480;
+        const size = Math.min(videoWidth, videoHeight);
+        const xOffset = (videoWidth - size) / 2;
+        const yOffset = (videoHeight - size) / 2;
+
+        capCtx.translate(320, 0);
+        capCtx.scale(-1, 1);
+        capCtx.drawImage(setupPreviewVideo, xOffset, yOffset, size, size, 0, 0, 320, 320);
+
+        playerPhotoDataUrl = capCanvas.toDataURL('image/jpeg', 0.85);
+        profilePreviewImg.src = playerPhotoDataUrl;
+        profilePreviewImg.classList.remove('hidden');
+        setupPreviewVideo.classList.add('hidden');
+
+        btnSnap.classList.add('hidden');
+        btnRetake.classList.remove('hidden');
+      }
+
+      function retakeProfileSnapshot() {
+        playerPhotoDataUrl = null;
+        profilePreviewImg.classList.add('hidden');
+        
+        if (cameraAvailable) {
+          setupPreviewVideo.classList.remove('hidden');
+        } else {
+          setupFallbackAvatar.classList.remove('hidden');
+          setupFallbackAvatar.textContent = '🎵';
+        }
+
+        btnSnap.classList.remove('hidden');
+        btnRetake.classList.add('hidden');
+      }
+
+      // Automatically triggers 3-second countdown snapshot
+      async function triggerAutoSnapshotAndStartGame() {
+        nextPlayerScreen.classList.add('hidden');
+        countdownOverlay.classList.remove('hidden');
+        
+        const previewVideo = document.getElementById('countdown-preview-video');
+        const countNumEl = document.getElementById('countdown-number');
+        let cdStream = null;
+        let isCamReady = false;
+
+        try {
+          cdStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false
+          });
+          previewVideo.srcObject = cdStream;
+          isCamReady = true;
+        } catch (e) {
+          isCamReady = false;
+        }
+
+        let secondsLeft = 3;
+        countNumEl.textContent = '3';
+        AudioEngine.playCountBeep(660);
+
+        const countdownInterval = setInterval(() => {
+          secondsLeft--;
+          if (secondsLeft > 0) {
+            countNumEl.textContent = String(secondsLeft);
+            AudioEngine.playCountBeep(660);
+          } else if (secondsLeft === 0) {
+            countNumEl.textContent = 'แชะ! 📸';
+            AudioEngine.playCountBeep(1200);
+
+            if (isCamReady) {
+              const capCanvas = document.createElement('canvas');
+              capCanvas.width = 320;
+              capCanvas.height = 320;
+              const capCtx = capCanvas.getContext('2d');
+              const vW = previewVideo.videoWidth || 640;
+              const vH = previewVideo.videoHeight || 480;
+              const size = Math.min(vW, vH);
+              const xOff = (vW - size) / 2;
+              const yOff = (vH - size) / 2;
+              
+              capCtx.translate(320, 0);
+              capCtx.scale(-1, 1);
+              capCtx.drawImage(previewVideo, xOff, yOff, size, size, 0, 0, 320, 320);
+              playerPhotoDataUrl = capCanvas.toDataURL('image/jpeg', 0.85);
+            } else {
+              playerPhotoDataUrl = null;
+            }
+
+            AudioEngine.playCameraShutterSound();
+          } else {
+            clearInterval(countdownInterval);
+            if (cdStream) {
+              cdStream.getTracks().forEach(track => track.stop());
+            }
+            countdownOverlay.classList.add('hidden');
+            
+            playerProfileName = generateRandomName();
+            startActualGame();
+          }
+        }, 1000);
+      }
+
+      // ============================================================
+      // 6. FULLSCREEN MODE TOGGLE
+      // ============================================================
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().then(() => {
+            btnFullscreen.textContent = '内 หน้าปกติ';
+          }).catch(() => {});
+        } else {
+          document.exitFullscreen().then(() => {
+            btnFullscreen.textContent = '⛶ เต็มจอ';
+          }).catch(() => {});
+        }
+      }
+
+      // ============================================================
+      // 7. GAME FLOW & LOGIC (Tournament Mode & Solo Practice Mode)
+      // ============================================================
+      function startPracticeSetup() {
+        activeMode = 'practice';
+        practiceHistory = [];
+        startScreen.classList.add('hidden');
+        practiceIntroScreen.classList.remove('hidden');
+      }
+
+      function loadQuestion() {
+        if (autoNextTimeout) {
+          clearTimeout(autoNextTimeout);
+          autoNextTimeout = null;
+        }
+        feedbackOverlay.classList.add('hidden');
+        clearKeyStates();
+        resetDwell();
+
+        // UI Adjustments based on active mode
+        const hudScoreLabel = document.getElementById('hud-score-label');
+        const hudProgressLabel = document.getElementById('hud-progress-label');
+
+        if (activeMode === 'practice') {
+          btnFinishPractice.classList.remove('hidden');
+          hudScoreLabel.textContent = 'ฝึกสำเร็จ';
+          hudScore.textContent = `${practiceHistory.length} ข้อ`;
+          hudProgressLabel.textContent = 'โหมด';
+          hudProgress.textContent = 'ฝึกฝน';
+          
+          // Select randomized practice target
+          const q = NOTE_BANK[Math.floor(Math.random() * NOTE_BANK.length)];
+          questions[currentIndex] = q; // overwrite slot
+          targetNoteText.textContent = q.note;
+          targetNoteType.textContent = getNoteCategoryLabel(q.note);
+          cursorNoteLabel.textContent = q.note;
+          
+          // Run 3-second memorization countdown highlight
+          runPracticeMemorizeCountdown(q);
+        } else {
+          btnFinishPractice.classList.add('hidden');
+          hudScoreLabel.textContent = 'คะแนน';
+          hudScore.textContent = String(totalScore);
+          hudProgressLabel.textContent = 'ข้อที่';
+          hudProgress.textContent = `${currentIndex + 1}/10`;
+
+          const q = questions[currentIndex];
+          targetNoteText.textContent = q.note;
+          targetNoteType.textContent = getNoteCategoryLabel(q.note);
+          cursorNoteLabel.textContent = q.note;
+          isLocked = false;
+          timeLeft = QUESTION_TIME_SEC;
+          updateTimerUI();
+
+          questionStartTime = performance.now();
+
+          if (timerInterval) clearInterval(timerInterval);
+          timerInterval = setInterval(() => {
+            if (!isPlaying || isLocked) return;
+            timeLeft--;
+            updateTimerUI();
+            if (timeLeft <= 0) {
+              handleTimeout();
+            }
+          }, 1000);
+        }
+      }
+
+      // Practice mode 3-second note reveal
+      function runPracticeMemorizeCountdown(q) {
+        isLocked = true;
+        practiceQuestionActive = false;
+        timerPill.classList.add('hidden');
+
+        // Locate correct piano key to highlight
+        const correctKeyEl = allKeys.find(k => k.dataset.key === q.targetKey);
+        if (correctKeyEl) {
+          correctKeyEl.classList.add('practice-guide-highlight', 'show-label');
+        }
+
+        let revealSeconds = 3;
+        trackingStatus.textContent = `จำตำแหน่งคีย์เปียโนของโน้ต ${q.note}... (${revealSeconds} วินาที)`;
+        AudioEngine.playPianoNote(q.frequency, 0.16, 0.5);
+
+        const countdownInterval = setInterval(() => {
+          revealSeconds--;
+          if (revealSeconds > 0) {
+            trackingStatus.textContent = `จำตำแหน่งคีย์เปียโนของโน้ต ${q.note}... (${revealSeconds} วินาที)`;
+          } else {
+            clearInterval(countdownInterval);
+            
+            // Remove guide lights & labels
+            if (correctKeyEl) {
+              correctKeyEl.classList.remove('practice-guide-highlight', 'show-label');
+            }
+
+            // Unlock and start actual training reaction timer
+            isLocked = false;
+            practiceQuestionActive = true;
+            timerPill.classList.remove('hidden');
+            hudTimer.textContent = 'จับเวลา';
+            hudTimer.className = 'text-lg sm:text-xl font-bold text-emerald-600';
+            trackingStatus.textContent = 'เริ่มหาคีย์! ลากตัวโน้ตไปวางบนคีย์ที่เลือนหายเมื่อครู่เลย';
+            
+            questionStartTime = performance.now();
+          }
+        }, 1000);
+      }
+
+      function updateTimerUI() {
+        hudTimer.textContent = `${timeLeft}s`;
+        if (timeLeft <= 5) {
+          hudTimer.className = 'text-xl sm:text-2xl font-bold text-red-600 animate-heartbeat';
+        } else {
+          hudTimer.className = 'text-xl sm:text-2xl font-bold text-emerald-600';
+        }
+      }
+
+      function handleKeySelected(keyEl) {
+        if (isLocked || !isPlaying) return;
+        isLocked = true;
+        if (timerInterval) clearInterval(timerInterval);
+
+        const q = questions[currentIndex];
+        const chosenKeyId = keyEl.dataset.key;
+        const chosenFreq = parseFloat(keyEl.dataset.freq);
+        const chosenLabel = keyEl.dataset.label;
+
+        AudioEngine.playPianoNote(chosenFreq, 0.32, 1.0); // Lush 1.0 second decay sound
+
+        const isCorrect = chosenKeyId === q.targetKey;
+        const correctKeyEl = allKeys.find(k => k.dataset.key === q.targetKey);
+
+        resetDwell();
+
+        if (activeMode === 'practice') {
+          // Solo training mode answer logic
+          if (isCorrect) {
+            const elapsed = (performance.now() - questionStartTime) / 1000;
+            
+            // Determine yosh rank based on speed
+            let rankStr = 'เดี๋ยวก็เซียน';
+            let emoji = '🥉';
+            if (elapsed < 5.00) {
+              rankStr = 'ขั้นเซียน';
+              emoji = '👑';
+            } else if (elapsed <= 7.00) {
+              rankStr = 'ขั้นเกือบเซียน';
+              emoji = '🥈';
+            }
+
+            practiceHistory.push({ note: q.note, time: elapsed, rank: rankStr, emoji: emoji });
+            keyEl.classList.add('is-correct', 'show-label');
+            AudioEngine.playCorrectChord();
+
+            // Briefly show a screen toast
+            trackingStatus.textContent = `ถูกต้อง! เวลา: ${elapsed.toFixed(2)} วินาที (${rankStr} ${emoji})`;
+            
+            setTimeout(() => {
+              loadQuestion();
+            }, 1800);
+          } else {
+            keyEl.classList.add('is-wrong', 'show-label');
+            if (correctKeyEl) {
+              correctKeyEl.classList.add('is-correct', 'show-label');
+            }
+            AudioEngine.playWrongSweep();
+            trackingStatus.textContent = `ผิดพลาด! คีย์ดนตรีที่ถูกต้องสว่างขึ้นมาแล้ว ลองจดจำใหม่นะครับ`;
+            setTimeout(() => {
+              loadQuestion();
+            }, 2600);
+          }
+        } else {
+          // Standard tournament mode logic
+          if (isCorrect) {
+            const now = performance.now();
+            const elapsed = now - questionStartTime;
+            const timeLeftMs = Math.max(0, (QUESTION_TIME_SEC * 1000) - elapsed);
+            const scoreGained = Math.round((timeLeftMs / (QUESTION_TIME_SEC * 1000)) * 1000);
+
+            totalScore += scoreGained;
+            hudScore.textContent = String(totalScore);
+            keyEl.classList.add('is-correct', 'show-label');
+            setTimeout(() => AudioEngine.playCorrectChord(), 160);
+            showFeedback('correct', q, chosenLabel, scoreGained);
+          } else {
+            keyEl.classList.add('is-wrong', 'show-label');
+            if (correctKeyEl) {
+              correctKeyEl.classList.add('is-correct', 'show-label');
+            }
+            setTimeout(() => AudioEngine.playWrongSweep(), 160);
+            showFeedback('wrong', q, chosenLabel, 0);
+          }
+        }
+      }
+
+      function handleTimeout() {
+        if (isLocked || !isPlaying) return;
+        isLocked = true;
+        if (timerInterval) clearInterval(timerInterval);
+
+        const q = questions[currentIndex];
+        const correctKeyEl = allKeys.find(k => k.dataset.key === q.targetKey);
+        resetDwell();
+
+        if (correctKeyEl) {
+          correctKeyEl.classList.add('is-correct', 'show-label');
+        }
+
+        totalScore = Math.max(0, totalScore - 300);
+        hudScore.textContent = String(totalScore);
+
+        AudioEngine.playWrongSweep();
+        showFeedback('timeout', q, null, -300);
+      }
+
+      function showFeedback(status, q, chosenLabel, scoreDiff) {
+        const correctKeyEl = allKeys.find(k => k.dataset.key === q.targetKey);
+        const correctKeyLabel = correctKeyEl ? correctKeyEl.dataset.label : q.note;
+
+        // Reset progress bar on pop-up button
+        btnNextProgressFill.style.transition = 'none';
+        btnNextProgressFill.style.width = '0%';
+
+        if (status === 'correct') {
+          fbIcon.textContent = '🎉';
+          fbTitle.textContent = 'ถูกต้อง! ยอดเยี่ยมมาก';
+          fbTitle.className = 'text-2xl font-bold text-emerald-600 mb-1';
+          fbAnswer.textContent = `โน้ต ${q.note} อยู่ที่ลิ่ม ${correctKeyLabel} (${q.frequency} Hz)`;
+          fbPointsGained.textContent = `+${scoreDiff}`;
+          fbPointsGained.className = 'text-emerald-600 font-bold';
+        } else if (status === 'wrong') {
+          fbIcon.textContent = '😅';
+          fbTitle.textContent = 'ยังไม่ถูกนะ!';
+          fbTitle.className = 'text-2xl font-bold text-red-500 mb-1';
+          fbAnswer.textContent = `คุณเลือกคีย์ ${chosenLabel} — ที่ถูกต้องคือคีย์ ${correctKeyLabel}`;
+          fbPointsGained.textContent = '+0';
+          fbPointsGained.className = 'text-slate-500 font-bold';
+        } else {
+          fbIcon.textContent = '⏰';
+          fbTitle.textContent = 'หมดเวลา!';
+          fbTitle.className = 'text-2xl font-bold text-amber-600 mb-1';
+          fbAnswer.textContent = `หมดเวลา! เฉลย: โน้ต ${q.note} อยู่ที่คีย์ ${correctKeyLabel}`;
+          fbPointsGained.textContent = `${scoreDiff}`;
+          fbPointsGained.className = 'text-red-500 font-bold';
+        }
+
+        if (currentIndex === 9) {
+          fbPointsTotal.textContent = 'คะแนนรวม=รอลุ้นตอนจัดอันดับนะครับ';
+          fbPointsTotal.className = 'text-indigo-600 text-xs sm:text-sm font-semibold italic';
+          btnNext.textContent = 'เชิญผู้ท้าประลองคนต่อไป 🎹';
+        } else {
+          fbPointsTotal.textContent = `${totalScore} คะแนน`;
+          fbPointsTotal.className = 'text-indigo-700 font-bold';
+          const nextNote = questions[currentIndex + 1].note;
+          btnNext.textContent = (status === 'timeout') ? 'แก้ตัวข้อเดิม 🔄' : `ข้อถัดไป [ ${nextNote} ] →`;
+        }
+
+        fbHint.textContent = q.hint;
+        feedbackOverlay.classList.remove('hidden');
+
+        // Smooth Progress Bar trigger (3 seconds auto-advance)
+        setTimeout(() => {
+          btnNextProgressFill.style.transition = 'width 3000ms linear';
+          btnNextProgressFill.style.width = '100%';
+        }, 100);
+
+        if (status !== 'timeout') {
+          autoNextTimeout = setTimeout(() => {
+            goToNextQuestion();
+          }, 3100);
+        }
+      }
+
+      function goToNextQuestion() {
+        if (autoNextTimeout) {
+          clearTimeout(autoNextTimeout);
+          autoNextTimeout = null;
+        }
+
+        const lastQuestionStatus = feedbackOverlay.querySelector('#fb-icon').textContent === '⏰';
+        
+        if (lastQuestionStatus) {
+          loadQuestion();
+        } else {
+          currentIndex++;
+          if (currentIndex >= 10) {
+            finishSinglePlayerGame();
+          } else {
+            loadQuestion();
+          }
+        }
+      }
+
+      // Finish Practice Session and show summary report screen
+      function finishPracticeMode() {
+        isPlaying = false;
+        isLocked = true;
+        AudioEngine.stopBGM();
+        gameScreen.classList.add('hidden');
+        noteCursor.classList.add('hidden');
+
+        document.getElementById('practice-total-count').textContent = String(practiceHistory.length);
+        
+        let avg = 0;
+        const listEl = document.getElementById('practice-history-list');
+        listEl.innerHTML = '';
+
+        if (practiceHistory.length > 0) {
+          const totalTime = practiceHistory.reduce((acc, curr) => acc + curr.time, 0);
+          avg = totalTime / practiceHistory.length;
+
+          practiceHistory.forEach((item, idx) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between border-b border-slate-100 py-1.5';
+            row.innerHTML = `
+              <span class="font-bold text-slate-800">ข้อที่ ${idx + 1}: โน้ต ${item.note}</span>
+              <div class="flex items-center gap-3">
+                <span class="text-xs text-slate-500">${item.time.toFixed(2)} วินาที</span>
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold ${
+                  item.rank === 'ขั้นเซียน' ? 'bg-amber-100 text-amber-800' :
+                  item.rank === 'ขั้นเกือบเซียน' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-600'
+                }">${item.rank} ${item.emoji}</span>
+              </div>
+            `;
+            listEl.appendChild(row);
+          });
+        } else {
+          listEl.innerHTML = '<div class="text-slate-400 text-center py-4">ไม่มีประวัติการซ้อมเปียโน</div>';
+        }
+
+        document.getElementById('practice-avg-time').textContent = avg.toFixed(2);
+        practiceSummaryScreen.classList.remove('hidden');
+      }
+
+      function closeTournamentAndRank() {
+        isPlaying = false;
+        isLocked = true;
+        if (timerInterval) clearInterval(timerInterval);
+        AudioEngine.stopBGM();
+        feedbackOverlay.classList.add('hidden');
+        gameScreen.classList.add('hidden');
+        setupScreen.classList.add('hidden');
+        startScreen.classList.add('hidden');
+        nextPlayerScreen.classList.add('hidden');
+
+        const simulatedCompetitors = [
+          { name: 'หมีขั้วโลกจอมขยัน 🐻', score: Math.round(5200 + Math.random() * 2100), avatar: '🐻', isReal: false },
+          { name: 'กระต่ายแคระแสนรัก 🐰', score: Math.round(4500 + Math.random() * 2200), avatar: '🐰', isReal: false },
+          { name: 'สิงโตเจ้าป่าสู้ชีวิต 🦁', score: Math.round(5800 + Math.random() * 2000), avatar: '🦁', isReal: false },
+          { name: 'จิ้งจอกสายคีย์บอร์ด 🦊', score: Math.round(6200 + Math.random() * 2300), avatar: '🦊', isReal: false },
+          { name: 'ลูกเจี๊ยบซนแสนซน 🐥', score: Math.round(3000 + Math.random() * 2500), avatar: '🐥', isReal: false },
+          { name: 'เพนกวินปิ๊งตัวซ่า 🐧', score: Math.round(2800 + Math.random() * 2400), avatar: '🐧', isReal: false },
+          { name: 'แพนด้าแก้มแดงจอมกิน 🐼', score: Math.round(4100 + Math.random() * 2000), avatar: '🐼', isReal: false },
+          { name: 'กระรอกน้อยร้อยโน้ต 🐿️', score: Math.round(3700 + Math.random() * 2100), avatar: '🐿️', isReal: false },
+          { name: 'ไดโนเสาร์คีย์หวาน 🦕', score: Math.round(4900 + Math.random() * 2200), avatar: '🦕', isReal: false },
+          { name: 'ลูกหมูชมพูติดเทอร์โบ 🐷', score: Math.round(4200 + Math.random() * 2300), avatar: '🐷', isReal: false },
+          { name: 'โลมานักเปียโน 🐬', score: Math.round(5300 + Math.random() * 2100), avatar: '🐬', isReal: false },
+          { name: 'กบซ่าไล่เมโลดี้ 🐸', score: Math.round(3200 + Math.random() * 2400), avatar: '🐸', isReal: false }
+        ];
+
+        let allParticipants = [...tournamentPlayers];
+        
+        // Pad the participant list to exactly 15 players to complete grid beautifully
+        let simIdx = 0;
+        while (allParticipants.length < 15 && simIdx < simulatedCompetitors.length) {
+          allParticipants.push(simulatedCompetitors[simIdx]);
+          simIdx++;
+        }
+
+        allParticipants.sort((a, b) => b.score - a.score);
+
+        const top3 = allParticipants.slice(0, 3);
+        const remaining = allParticipants.slice(3);
+
+        const shuffledRemaining = shuffleArray(remaining);
+        const renderList = [...top3, ...shuffledRemaining];
+
+        // Populate Unified Grid UI
+        const gridEl = document.getElementById('leaderboard-grid');
+        gridEl.innerHTML = '';
+
+        renderList.forEach((user, index) => {
+          let isTop3 = false;
+          let rankBadge = '';
+          let borderClass = 'border-indigo-100 bg-indigo-50/10 hover:border-indigo-300';
+          
+          const rankIndex = top3.indexOf(user);
+          if (rankIndex !== -1) {
+            isTop3 = true;
+            if (rankIndex === 0) {
+              rankBadge = '<span class="absolute -top-3 -right-3 text-3xl animate-bounce-soft">👑</span>';
+              borderClass = 'border-amber-400 bg-amber-50/50 shadow-md ring-4 ring-amber-200/50';
+            } else if (rankIndex === 1) {
+              rankBadge = '<span class="absolute -top-3 -right-3 text-3xl">🥈</span>';
+              borderClass = 'border-slate-300 bg-slate-50/50 shadow-md';
+            } else if (rankIndex === 2) {
+              rankBadge = '<span class="absolute -top-3 -right-3 text-3xl">🥉</span>';
+              borderClass = 'border-orange-300 bg-orange-50/50 shadow-md';
+            }
+          } else {
+            rankBadge = '<span class="absolute -top-2 -right-2 text-lg opacity-80">⭐</span>';
+          }
+
+          let avatarMarkup = '';
+          if (user.isReal) {
+            if (user.photo) {
+              avatarMarkup = `<img src="${user.photo}" class="w-full h-full object-cover" alt="Me" />`;
+            } else {
+              avatarMarkup = '⭐';
+            }
+          } else {
+            avatarMarkup = user.avatar || '🎹';
+          }
+
+          const card = document.createElement('div');
+          card.className = `flex flex-col items-center p-4 rounded-2xl border-2 transition transform hover:scale-[1.03] duration-150 ${borderClass}`;
+          
+          card.innerHTML = `
+            <div class="relative mb-3">
+              ${rankBadge}
+              <div class="w-20 h-20 rounded-full overflow-hidden border-4 border-white shadow-md flex items-center justify-center text-4xl bg-white">
+                ${avatarMarkup}
+              </div>
+            </div>
+            <span class="text-xs font-bold text-slate-800 truncate w-28 text-center" title="${user.name}">
+              ${user.name}
+            </span>
+            <span class="text-xs bg-indigo-100 text-indigo-800 px-2.5 py-0.5 rounded-full mt-1.5 font-bold">
+              ${user.score.toLocaleString()} แต้ม
+            </span>
+            <span class="text-[9px] text-slate-400 font-semibold mt-1">
+              ${isTop3 ? `อันดับที่ ${rankIndex + 1}` : 'ผู้พิทักษ์เปียโน'}
+            </span>
+          `;
+          
+          gridEl.appendChild(card);
+        });
+
+        const hasRealTopPlayer = top3.some(u => u.isReal);
+        if (hasRealTopPlayer) {
+          endRank.textContent = `ยินดีด้วยกับผู้ประลองรอบนี้ที่ทะยานติดแท่นอันดับเกียรติยศสูงสุด! 🏆✨`;
+        } else {
+          endRank.textContent = `การประลองเสร็จสมบูรณ์แล้ว ร่วมสนุกแบบถนอมน้ำใจกันต่อในรอบถัดไปนะคร้าบ! 🎹`;
+        }
+
+        endScreen.classList.remove('hidden');
+      }
+
+      // ============================================================
+      // 8. MAIN LOOP (SMOOTH CURSOR & DWELL COLLISION)
+      // ============================================================
+      function startMainLoop() {
+        if (animFrameId) cancelAnimationFrame(animFrameId);
+
+        function tick(now) {
+          if (isPlaying) {
+            if (pointerActive && !isLocked) {
+              smoothX += (pointerX - smoothX) * 0.35;
+              smoothY += (pointerY - smoothY) * 0.35;
+
+              noteCursor.classList.remove('hidden');
+              noteCursor.style.left = `${smoothX}px`;
+              noteCursor.style.top = `${smoothY}px`;
+
+              const hitKey = getKeyAtPoint(smoothX, smoothY);
+
+              if (hitKey !== hoveredKeyEl) {
+                if (hoveredKeyEl) {
+                  hoveredKeyEl.classList.remove('is-hovered');
+                  const oldBar = hoveredKeyEl.querySelector('.key-dwell-bar');
+                  if (oldBar) oldBar.style.height = '0%';
+                }
+                hoveredKeyEl = hitKey;
+                if (hoveredKeyEl) {
+                  hoveredKeyEl.classList.add('is-hovered');
+                  noteCursor.classList.add('hovering');
+                  dwellStartTime = now;
+                  const previewFreq = parseFloat(hoveredKeyEl.dataset.freq);
+                  AudioEngine.playPianoNote(previewFreq, 0.14, 0.28);
+                } else {
+                  noteCursor.classList.remove('hovering');
+                  dwellStartTime = 0;
+                  dwellRingProgress.style.strokeDashoffset = RING_CIRCUMFERENCE;
+                }
+              }
+
+              if (hoveredKeyEl && dwellStartTime > 0) {
+                const elapsed = now - dwellStartTime;
+                const progress = Math.min(1, elapsed / DWELL_DURATION_MS);
+                dwellRingProgress.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
+                const bar = hoveredKeyEl.querySelector('.key-dwell-bar');
+                if (bar) bar.style.height = `${Math.round(progress * 100)}%`;
+
+                if (progress >= 1) {
+                  handleKeySelected(hoveredKeyEl);
+                }
+              }
+            } else {
+              noteCursor.classList.add('hidden');
+            }
+          }
+          animFrameId = requestAnimationFrame(tick);
+        }
+        animFrameId = requestAnimationFrame(tick);
+      }
+
+      // ============================================================
+      // 9. MEDIAPIPE HANDS AR + POINTER FALLBACK
+      // ============================================================
+      async function initWebcamAndMediaPipe() {
+        const hasMediaDevices = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+        const hasMediaPipe = typeof window.Hands === 'function';
+
+        if (!hasMediaDevices || !hasMediaPipe) {
+          enableFallbackMode('โหมดเมาส์ / สัมผัส (ไม่พบกล้องหรือ MediaPipe)');
+          return;
+        }
+
+        try {
+          trackingStatus.textContent = 'กำลังเชื่อมต่อกล้องเปียโน...';
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+          });
+
+          videoEl.srcObject = stream;
+          await videoEl.play();
+          videoEl.classList.add('active');
+          cameraRunning = true;
+
+          const hands = new window.Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+          });
+
+          hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.65,
+            minTrackingConfidence: 0.6
+          });
+
+          hands.onResults((results) => {
+            arCtx.clearRect(0, 0, arCanvas.width, arCanvas.height);
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+              const landmarks = results.multiHandLandmarks[0];
+              const indexTip = landmarks[8];
+
+              const x = (1 - indexTip.x) * arCanvas.width;
+              const y = indexTip.y * arCanvas.height;
+
+              pointerX = x;
+              pointerY = y;
+              pointerActive = true;
+              handDetectedRecently = Date.now();
+              trackingStatus.textContent = '🖐️ ตรวจพบนิ้วชี้แล้ว — ลากไอคอนโน้ตไปวางบนคีย์เปียโน';
+
+              arCtx.save();
+              arCtx.beginPath();
+              arCtx.arc(x, y, 16, 0, Math.PI * 2);
+              arCtx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+              arCtx.fill();
+              arCtx.restore();
+            } else {
+              if (Date.now() - handDetectedRecently > 1200) {
+                trackingStatus.textContent = '📷 ชูนิ้วชี้ขึ้นเพื่อควบคุม หรือใช้เมาส์ลากได้ทันที!';
+              }
+            }
+          });
+
+          async function processFrame() {
+            if (videoEl.readyState >= 2) {
+              try {
+                await hands.send({ image: videoEl });
+              } catch (e) {}
+            }
+            requestAnimationFrame(processFrame);
+          }
+          requestAnimationFrame(processFrame);
+          trackingStatus.textContent = '📷 กล้องเป้าหมายพร้อมแล้ว — ชูนิ้วชี้ประลองโน้ตเลย';
+        } catch (err) {
+          enableFallbackMode('โหมดเมาส์ / สัมผัส (เปิดกล้องประลองไม่ได้)');
+        }
+      }
+
+      function enableFallbackMode(message) {
+        cameraRunning = false;
+        trackingStatus.textContent = `🖱️ ${message}`;
+      }
+
+      function updatePointerFromEvent(clientX, clientY) {
+        if (!isPlaying || isLocked) return;
+        if (Date.now() - handDetectedRecently < 800) return;
+        pointerX = clientX;
+        pointerY = clientY;
+        pointerActive = true;
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        updatePointerFromEvent(e.clientX, e.clientY);
+      });
+
+      window.addEventListener('touchstart', (e) => {
+        if (e.touches.length > 0) {
+          updatePointerFromEvent(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      window.addEventListener('touchmove', (e) => {
+        if (e.touches.length > 0) {
+          updatePointerFromEvent(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      // ============================================================
+      // 10. UI EVENT LISTENERS
+      // ============================================================
+      function updateBgmButton() {
+        btnBgm.textContent = AudioEngine.isBgmOn() ? '🎵 BGM: เปิด' : '🔇 BGM: ปิด';
+      }
+
+      btnStart.addEventListener('click', () => {
+        activeMode = 'tournament';
+        setupProfileScreen();
+      });
+      btnPracticeMode.addEventListener('click', startPracticeSetup);
+      btnPracticeBack.addEventListener('click', () => {
+        practiceIntroScreen.classList.add('hidden');
+        startScreen.classList.remove('hidden');
+      });
+      btnPracticeStart.addEventListener('click', () => {
+        practiceIntroScreen.classList.add('hidden');
+        startActualGame();
+      });
+
+      btnSnap.addEventListener('click', takeProfileSnapshot);
+      btnRetake.addEventListener('click', retakeProfileSnapshot);
+      
+      btnRandomName.addEventListener('click', () => {
+        playerProfileName = generateRandomName();
+        playerRandomNameText.textContent = playerProfileName;
+      });
+
+      btnLaunchGame.addEventListener('click', startActualGame);
+      
+      btnRegisterNext.addEventListener('click', () => {
+        triggerAutoSnapshotAndStartGame();
+      });
+
+      btnGlobalSummary.addEventListener('click', () => {
+        closeTournamentAndRank();
+      });
+
+      btnFinishPractice.addEventListener('click', finishPracticeMode);
+      btnPracticeClose.addEventListener('click', () => {
+        practiceSummaryScreen.classList.add('hidden');
+        startScreen.classList.remove('hidden');
+      });
+
+      btnRestart.addEventListener('click', () => {
+        tournamentPlayers = [];
+        updateGlobalSummaryBtnVisibility();
+        startScreen.classList.remove('hidden');
+        endScreen.classList.add('hidden');
+        setupScreen.classList.add('hidden');
+        gameScreen.classList.add('hidden');
+        nextPlayerScreen.classList.add('hidden');
+        retakeProfileSnapshot();
+      });
+      
+      btnNext.addEventListener('click', goToNextQuestion);
+      btnBgm.addEventListener('click', () => {
+        AudioEngine.toggleBGM();
+        updateBgmButton();
+      });
+
+      btnFullscreen.addEventListener('click', toggleFullscreen);
+    })();
+  </script>
+</body>
+</html>
